@@ -32,25 +32,24 @@ module.exports = async (req, res) => {
     );
     const semua = [hal.teks, ...isi].join("\n");
 
-    res.status(200).json({
-      status: hal.status,
-      urlAkhir: hal.akhir,
-      panjangHtml: hal.teks.length,
-      cuplikan: hal.teks.slice(0, 300),
-      jumlahSkrip: skrip.length,
-      domain: unik(
-        cocok(semua, /https?:\/\/[a-z0-9.-]*(?:api|lok|cms)[a-z0-9.-]*\.[a-z]{2,}[^"'`\s\\)<]{0,40}/gi),
-        25
-      ),
-      endpoint: unik(
-        cocok(semua, /\/(?:cms|api)\/[a-zA-Z0-9_\/.-]{3,70}/g),
-        50
-      ),
-      petunjuk: unik(
-        cocok(semua, /.{0,60}(?:subtitlingList|subtitlingUrl|versioncode|clienttype|signature|aesKey).{0,60}/gi),
-        15
-      ),
-    });
+    // potongan kode di sekitar kata kunci enkripsi
+    const kunci = /RSAencrypt\(|AESencrypt|AESdecrypt|setPublicKey|MIGfMA0|MIIBIj|publicKey|createCipheriv|AES\.(?:en|de)crypt|mode\.(?:ECB|CBC)|randomKey\$1=/g;
+    const rentang = [];
+    for (const m of semua.matchAll(kunci)) {
+      const a = Math.max(0, m.index - 250);
+      const b = m.index + 350;
+      const akhir = rentang[rentang.length - 1];
+      if (akhir && a <= akhir[1]) akhir[1] = Math.max(akhir[1], b);
+      else rentang.push([a, b]);
+    }
+    let total = 0;
+    const potongan = [];
+    for (const [a, b] of rentang) {
+      if (total > 7000) break;
+      potongan.push(semua.slice(a, b));
+      total += b - a;
+    }
+    res.status(200).json({ jumlah: rentang.length, potongan });
   } catch (e) {
     res.status(200).json({ error: e.message, sebab: e.cause?.code });
   }
