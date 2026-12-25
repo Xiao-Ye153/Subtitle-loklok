@@ -56,51 +56,78 @@ async function konfigWeb() {
   }
 }
 
-module.exports = async (req, res) => {
-  const konfig = await konfigWeb();
+async function panggil(konfig, metode, path, params) {
+  const key = acak();
+  const waktu = Date.now().toString();
+  const get = metode === "GET";
+  const url = API + path + (get ? "?" + new URLSearchParams(params) : "");
+  const r = await fetch(url, {
+    method: metode,
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://h5.loklok.com",
+      Referer: "https://h5.loklok.com/",
+      currentTime: waktu,
+      sign: sign(params, key, waktu),
+      aesKey: rsa(key),
+      lang: "en",
+      clientType: String(konfig.clientType || "H5"),
+      versionCode: String(konfig.versionCode || "32"),
+      deviceid: String(konfig.deviceid || crypto.randomUUID()),
+    },
+    body: get ? undefined : JSON.stringify(params),
+    signal: AbortSignal.timeout(8000),
+  });
+  const teks = await r.text();
+  let j;
   try {
-    const key = acak();
-    const waktu = Date.now().toString();
-    const body = {
-      searchKeyWord: req.query.q || "love",
-      size: 3,
-      sort: "",
-      searchType: "",
-    };
-    const r = await fetch(API + "/cms/v2/h5/search/searchWithKeyWord", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: "https://h5.loklok.com",
-        Referer: "https://h5.loklok.com/",
-        currentTime: waktu,
-        sign: sign(body, key, waktu),
-        aesKey: rsa(key),
-        lang: "en",
-        clientType: String(konfig.clientType || "H5"),
-        versionCode: String(konfig.versionCode || ""),
-        deviceid: String(konfig.deviceid || crypto.randomUUID()),
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(8000),
-    });
-    const teks = await r.text();
-    let balasan = teks.slice(0, 1500);
+    j = JSON.parse(teks);
+  } catch {
+    throw new Error(`${path} HTTP ${r.status}: ${teks.slice(0, 200)}`);
+  }
+  if (typeof j.data === "string") {
     try {
-      const j = JSON.parse(teks);
-      if (typeof j.data === "string") {
-        try {
-          j.data = aes("dekripsi", j.data, key);
-        } catch {}
-      }
-      balasan = JSON.stringify(j).slice(0, 1500);
+      j.data = JSON.parse(aes("dekripsi", j.data, key));
     } catch {}
+  }
+  if (j.code !== "00000") throw new Error(`${path}: ${j.code} ${j.msg}`);
+  return j.data;
+}
+
+module.exports = async (req, res) => {
+  try {
+    const konfig = await konfigWeb();
+    let { q = "love", id, category } = req.query;
+    let hasilCari;
+
+    if (!id) {
+      const data = await panggil(konfig, "POST", "/cms/v2/h5/search/searchWithKeyWord", {
+        searchKeyWord: q,
+        size: 8,
+        sort: "",
+        searchType: "",
+      });
+      const daftar = Array.isArray(data) ? data : data?.searchResults || [];
+      if (!daftar.length) return res.status(200).json({ kosong: true });
+      hasilCari = daftar.map((f) => ({
+        judul: f.name,
+        tahun: f.releaseTime,
+        id: f.id,
+        category: f.domainType,
+      }));
+      ({ id, category } = hasilCari[0]);
+    }
+
+    const d = await panggil(konfig, "GET", "/cms/web/movieDrama/get", { id, category });
+    const ep = d?.episodeVo?.[0];
+
     res.status(200).json({
-      status: r.status,
-      clientType: konfig.clientType,
-      versionCode: konfig.versionCode,
-      gagalBaca: konfig.gagalBaca,
-      balasan,
+      hasilCari,
+      judul: d?.name,
+      jumlahEpisode: d?.episodeVo?.length,
+      isiEpisode: ep ? Object.keys(ep) : Object.keys(d || {}),
+      jumlahSubtitle: ep?.subtitlingList?.length,
+      contohSubtitle: ep?.subtitlingList?.slice(0, 4),
     });
   } catch (e) {
     res.status(200).json({ error: e.message, sebab: e.cause?.code });
