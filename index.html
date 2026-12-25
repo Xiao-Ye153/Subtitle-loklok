@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambil subtitle Loklok</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--dasar:#e9ecf5;--tinta:#17162b;--garis:#bfc4da;--isi:#fff;--layar:#1d1a39;--sub:#ffd93d}
+@media(prefers-color-scheme:dark){:root{--dasar:#121124;--tinta:#e9ecf5;--garis:#38355c;--isi:#1b1933;--layar:#000}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--dasar);color:var(--tinta);font:17px/1.45 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:0 16px 48px}
+.layar{position:sticky;top:0;z-index:1;background:var(--layar);border-block:14px solid #000;margin:0 -16px;min-height:132px;display:flex;align-items:flex-end;justify-content:center;padding:16px;text-align:center}
+h1{margin:0;color:var(--sub);font-size:1.35rem;text-shadow:0 2px 3px #000;overflow-wrap:anywhere}
+form{display:flex;margin:20px 0;border:2px solid var(--tinta);border-radius:6px;overflow:hidden}
+input{flex:1;min-width:0;border:0;padding:13px;font:inherit;background:var(--isi);color:var(--tinta)}
+button,a.u{font:inherit;cursor:pointer;color:inherit;text-decoration:none}
+form button{border:0;padding:0 20px;background:var(--sub);color:#17162b;font-weight:700}
+ul{list-style:none;margin:0;padding:0}
+li{border-bottom:1px solid var(--garis);display:flex;gap:8px;align-items:center}
+.judul{width:100%;text-align:left;background:none;border:0;padding:14px 0}
+.judul small{display:block;opacity:.7}
+.eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;max-height:232px;overflow:auto;margin-bottom:20px}
+.eps button{padding:10px 0;background:var(--isi);border:1px solid var(--garis);border-radius:4px}
+.eps button[aria-pressed=true]{background:var(--tinta);color:var(--dasar)}
+li span{flex:1;padding:14px 0}
+a.u{border:2px solid var(--tinta);border-radius:4px;padding:7px 12px;font-weight:700}
+.balik{background:none;border:0;padding:0;margin-bottom:14px;text-decoration:underline}
+:focus-visible{outline:3px solid #e0a800;outline-offset:2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="layar"><h1 id="teks" aria-live="polite">Mau subtitle film apa?</h1></div>
+  <form id="form">
+    <input id="q" type="search" placeholder="Judul film atau drama" aria-label="Judul" required>
+    <button>Cari</button>
+  </form>
+  <ul id="hasil"></ul>
+  <section id="detail" hidden>
+    <button class="balik" id="balik" type="button">Kembali ke hasil pencarian</button>
+    <div class="eps" id="eps"></div>
+    <ul id="bahasa"></ul>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const bilang = (t) => ($("teks").textContent = t);
+const buat = (tag, isi = "", props = {}) =>
+  Object.assign(document.createElement(tag), { textContent: isi, ...props });
+let urutan = 0; // abaikan balasan lama
+
+async function ambil(params) {
+  const n = ++urutan;
+  const r = await fetch("/api/cari?" + new URLSearchParams(params));
+  const j = await r.json();
+  if (n !== urutan) return null;
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+const gagal = (e) => bilang("Gagal: " + e.message);
+
+function tampil(detail) {
+  $("detail").hidden = !detail;
+  $("hasil").hidden = detail;
+}
+
+$("form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  tampil(false);
+  $("hasil").replaceChildren();
+  bilang("Lagi nyari…");
+  try {
+    const j = await ambil({ q: $("q").value.trim() });
+    if (!j) return;
+    bilang(j.hasil.length ? "Pilih judulnya." : "Nggak ketemu. Coba judul bahasa Inggrisnya.");
+    for (const f of j.hasil) {
+      const b = buat("button", f.judul, { className: "judul", type: "button" });
+      b.append(buat("small", `${f.category == 0 ? "Film" : "Serial"} ${f.tahun || ""}`));
+      b.onclick = () => buka(f);
+      const li = buat("li");
+      li.append(b);
+      $("hasil").append(li);
+    }
+  } catch (e) { gagal(e); }
+};
+
+async function buka(f) {
+  bilang("Membuka " + f.judul + "…");
+  try {
+    const d = await ambil({ id: f.id, category: f.category });
+    if (!d) return;
+    tampil(true);
+    $("eps").replaceChildren();
+    $("eps").hidden = d.episode.length < 2;
+    $("bahasa").replaceChildren();
+    d.episode.forEach((ep) => {
+      const b = buat("button", ep.no, { type: "button" });
+      b.setAttribute("aria-label", "Episode " + ep.no);
+      b.onclick = () => pilih(d, ep, b);
+      $("eps").append(b);
+    });
+    if (d.episode.length) pilih(d, d.episode[0], $("eps").firstChild);
+    else bilang("Belum ada episode.");
+  } catch (e) { gagal(e); }
+}
+
+function pilih(d, ep, tombol) {
+  for (const b of $("eps").children) b.setAttribute("aria-pressed", b === tombol);
+  const seri = d.episode.length > 1;
+  const nama = d.judul + (seri ? ` - Episode ${ep.no}` : "");
+  bilang(ep.sub.length ? nama : nama + ": belum ada subtitle.");
+  const urut = [...ep.sub].sort((a, b) => (b.kode === "in_ID") - (a.kode === "in_ID"));
+  $("bahasa").replaceChildren(...urut.map((s) => {
+    const li = buat("li");
+    li.append(buat("span", s.bahasa));
+    for (const format of ["srt", "vtt"]) {
+      const href = "/api/cari?" + new URLSearchParams({ unduh: s.url, nama: `${nama} - ${s.kode}`, format });
+      const a = buat("a", format.toUpperCase(), { className: "u", href });
+      a.setAttribute("aria-label", `Unduh ${s.bahasa} format ${format}`);
+      li.append(a);
+    }
+    return li;
+  }));
+}
+
+$("balik").onclick = () => { urutan++; tampil(false); bilang("Pilih judulnya."); };
+</script>
+</body>
+</html>
