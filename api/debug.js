@@ -33,7 +33,7 @@ module.exports = async (req, res) => {
     const semua = [hal.teks, ...isi].join("\n");
 
     // potongan kode di sekitar kata kunci enkripsi
-    const kunci = /RSAencrypt\(|AESencrypt|AESdecrypt|setPublicKey|MIGfMA0|MIIBIj|publicKey|createCipheriv|AES\.(?:en|de)crypt|mode\.(?:ECB|CBC)|randomKey\$1=/g;
+    const kunci = /function getSign|getSign(?:\$1)?=|function genKey|genKey=|Crypto\.decrypt\(|Crypto\.encrypt\(/g;
     const rentang = [];
     for (const m of semua.matchAll(kunci)) {
       const a = Math.max(0, m.index - 250);
