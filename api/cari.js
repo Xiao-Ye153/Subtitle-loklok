@@ -1,4 +1,4 @@
-// Taruh di api/cari.js  ->  buka /api/cari?q=love
+// /api/cari?q=judul | ?id=&category= | ?unduh=url&nama=&format=srt|vtt
 const crypto = require("crypto");
 
 const API = "https://h5-api.hehekang.com";
@@ -94,42 +94,65 @@ async function panggil(konfig, metode, path, params) {
   return j.data;
 }
 
+async function unduh(req, res) {
+  const url = new URL(req.query.unduh);
+  if (url.protocol !== "https:" || url.hostname !== "subsrt.snssb.com") {
+    return res.status(400).json({ error: "Link subtitle tidak dikenal." });
+  }
+  const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return res.status(502).json({ error: `Server subtitle menjawab ${r.status}.` });
+  let teks = (await r.text()).replace(/^\uFEFF/, "");
+  const vtt = req.query.format === "vtt";
+  if (vtt && !teks.startsWith("WEBVTT")) {
+    teks = "WEBVTT\n\n" + teks.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  }
+  const nama = String(req.query.nama || "subtitle").replace(/[\\/:*?"<>|\r\n]/g, "").slice(0, 120);
+  res.setHeader("Content-Type", `${vtt ? "text/vtt" : "application/x-subrip"}; charset=utf-8`);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename*=UTF-8''${encodeURIComponent(`${nama}.${vtt ? "vtt" : "srt"}`)}`
+  );
+  res.status(200).send(teks);
+}
+
 module.exports = async (req, res) => {
   try {
+    if (req.query.unduh) return await unduh(req, res);
     const konfig = await konfigWeb();
-    let { q = "love", id, category } = req.query;
-    let hasilCari;
+    const { q, id, category } = req.query;
 
-    if (!id) {
-      const data = await panggil(konfig, "POST", "/cms/v2/h5/search/searchWithKeyWord", {
-        searchKeyWord: q,
-        size: 8,
-        sort: "",
-        searchType: "",
+    if (id) {
+      const d = await panggil(konfig, "GET", "/cms/web/movieDrama/get", { id, category });
+      return res.status(200).json({
+        judul: d.name,
+        episode: (d.episodeVo || []).map((e, i) => ({
+          no: e.seriesNo || i + 1,
+          sub: (e.subtitlingList || []).map((s) => ({
+            bahasa: s.language,
+            kode: s.languageAbbr,
+            url: s.subtitlingUrl,
+          })),
+        })),
       });
-      const daftar = Array.isArray(data) ? data : data?.searchResults || [];
-      if (!daftar.length) return res.status(200).json({ kosong: true });
-      hasilCari = daftar.map((f) => ({
+    }
+
+    if (!q) return res.status(400).json({ error: "Judulnya belum diisi." });
+    const data = await panggil(konfig, "POST", "/cms/v2/h5/search/searchWithKeyWord", {
+      searchKeyWord: q,
+      size: 20,
+      sort: "",
+      searchType: "",
+    });
+    const daftar = Array.isArray(data) ? data : data?.searchResults || [];
+    res.status(200).json({
+      hasil: daftar.map((f) => ({
         judul: f.name,
         tahun: f.releaseTime,
         id: f.id,
         category: f.domainType,
-      }));
-      ({ id, category } = hasilCari[0]);
-    }
-
-    const d = await panggil(konfig, "GET", "/cms/web/movieDrama/get", { id, category });
-    const ep = d?.episodeVo?.[0];
-
-    res.status(200).json({
-      hasilCari,
-      judul: d?.name,
-      jumlahEpisode: d?.episodeVo?.length,
-      isiEpisode: ep ? Object.keys(ep) : Object.keys(d || {}),
-      jumlahSubtitle: ep?.subtitlingList?.length,
-      contohSubtitle: ep?.subtitlingList?.slice(0, 4),
+      })),
     });
   } catch (e) {
-    res.status(200).json({ error: e.message, sebab: e.cause?.code });
+    res.status(502).json({ error: e.message });
   }
 };
